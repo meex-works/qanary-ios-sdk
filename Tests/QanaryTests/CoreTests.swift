@@ -1,4 +1,7 @@
 import XCTest
+#if canImport(UIKit)
+import UIKit
+#endif
 @testable import Qanary
 
 /// The session lifecycle on a Core with its own temporary store: dormant until a link, resume on the next launch,
@@ -47,7 +50,7 @@ final class CoreTests: XCTestCase {
     func testALinkStartsASessionAndTheNextLaunchResumesIt() {
         let t = FakeTransport()
         let c = core(t)
-        c.start(endpoint: endpoint, foreground: true, device: ["device": "iPhone16,1", "os": "ios", "osVersion": "26.5", "appVersion": "1.0", "sdkVersion": "ios-0.1.1"], appId: "com.example.mealpal")
+        c.start(endpoint: endpoint, foreground: true, device: ["device": "iPhone16,1", "os": "ios", "osVersion": "26.5", "appVersion": "1.0", "sdkVersion": "ios-0.1.2"], appId: "com.example.mealpal")
         c.screen("Home", t: 5)
         c.take(token, foreground: true)
         c.take(token, foreground: true)   // the same link again: still one session
@@ -158,6 +161,37 @@ final class CoreTests: XCTestCase {
         c.resetForTests()
     }
 
+    func testAFreshSessionsFirstSeqComesFromTheClock() {
+        XCTAssertEqual(Core.firstSeq(wallMs: Core.seqEpochMs), 0)
+        XCTAssertEqual(Core.firstSeq(wallMs: Core.seqEpochMs + 1_000), 4, "4 a second")
+        XCTAssertEqual(Core.firstSeq(wallMs: 0), 0, "never below 0")
+        let late2033 = 2_017_000_000_000.0   // 2033-11-30
+        XCTAssertLessThan(Core.firstSeq(wallMs: late2033), 1_000_000_000, "below the server's 1e9 a link until late 2033")
+        XCTAssertGreaterThanOrEqual(Core.firstSeq(wallMs: late2033 + 7 * 86_400_000), 1_000_000_000)
+    }
+
+    func testTheSameLinkAfterStopStartsAboveEverySeqItUsed() {
+        let s = Store(dir: dir)
+        s.prepare()
+        s.save(.init(token: token, since: Clock.wallMs(), seqNext: 0))   // numbered from 0, as sessions were before the seed
+        let t = FakeTransport()
+        let c = core(t)
+        c.start(endpoint: endpoint, foreground: true, device: [:])
+        settle(c)
+        c.stop(t: 99)
+        settle(c)
+        XCTAssertNil(s.load(), "stop() forgets the session")
+        let used = (0..<t.posts).flatMap { t.events($0).compactMap { $0["seq"] as? Int } }.max()!
+        let before = Clock.wallMs()
+        c.take(token, foreground: true)   // opened from Qanary again with the same link
+        settle(c)
+        let first = t.events(t.posts - 1)[0]
+        XCTAssertEqual(first["type"] as? String, "session_start")
+        XCTAssertGreaterThan(first["seq"] as! Int, used, "new events land above the old ones, so the API keeps them")
+        XCTAssertGreaterThanOrEqual(first["seq"] as! Int, Core.firstSeq(wallMs: before))
+        c.resetForTests()
+    }
+
     func testANewLinkReplacesTheOldSession() {
         let t = FakeTransport()
         let c = core(t)
@@ -197,3 +231,18 @@ final class CoreTests: XCTestCase {
         XCTAssertFalse(Core.endpointAllowed(URL(string: "ftp://localhost")!))
     }
 }
+
+#if canImport(UIKit)
+/// A field is named by its identifier, else its tag, never by its placeholder (which can carry the person's data).
+final class FieldNameTests: XCTestCase {
+    func testIdentifierThenTagNeverThePlaceholder() {
+        let f = UITextField()
+        f.placeholder = "Message Sarah Lopez"
+        XCTAssertEqual(FieldWatcher.name(f), "unnamed_field")
+        f.tag = 3
+        XCTAssertEqual(FieldWatcher.name(f), "field_3")
+        f.accessibilityIdentifier = "composer"
+        XCTAssertEqual(FieldWatcher.name(f), "composer")
+    }
+}
+#endif

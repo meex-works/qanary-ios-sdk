@@ -10,13 +10,13 @@ Swift, iOS 13 and later, no dependencies. The Android SDK is at [meex-works/qana
 ## 1. Install
 
 In Xcode: **File → Add Package Dependencies…**, enter `https://github.com/meex-works/qanary-ios-sdk`, choose
-**Up to Next Major Version** from `0.1.1`, and add the **Qanary** library to your app target.
+**Up to Next Major Version** from `0.1.2`, and add the **Qanary** library to your app target.
 
 Or in `Package.swift`:
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/meex-works/qanary-ios-sdk", from: "0.1.1"),
+    .package(url: "https://github.com/meex-works/qanary-ios-sdk", from: "0.1.2"),
 ],
 targets: [
     .target(name: "MyApp", dependencies: [.product(name: "Qanary", package: "qanary-ios-sdk")]),
@@ -101,7 +101,8 @@ UIKit without scenes: call `Qanary.handle(url)` in `application(_:open:options:)
   Or call `Qanary.screen("Checkout")` yourself.
 - **Text fields.** `UITextField` and `UITextView`, and SwiftUI's `TextField`, are counted automatically: how many times
   each was edited, cleared or abandoned. Never the text. A field is named by its `accessibilityIdentifier`, else its
-  placeholder. For a field the SDK can't see, report it when it loses focus:
+  tag (`field_3`), else `unnamed_field`, so give the fields that matter an identifier. For a field the SDK can't see,
+  report it when it loses focus:
 
   ```swift
   Qanary.field("promo-code", edits: edits, clears: clears)

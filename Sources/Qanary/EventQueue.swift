@@ -40,6 +40,8 @@ final class EventQueue {
     /// Sequence numbers are reserved in blocks and the reservation saved first, so a crash can never make a later
     /// launch reuse a number (the API keeps the first event with a given seq and ignores the rest).
     static let seqBlock = 50
+    /// The only answers that refuse a batch for good (malformed, too large, invalid): sending it again can't help.
+    static let refused: Set<Int> = [400, 413, 422]
 
     let token: String
     let file: URL
@@ -149,14 +151,16 @@ final class EventQueue {
             Log.d("server: session finished (\(status!)); recording stopped")
             shutdown(deleteFile: true)
             onFinished?()
-        case let s? where (200..<500).contains(s):
-            // Delivered, or refused for good (a malformed batch): either way it's done with.
+        case let s? where (200..<300).contains(s) || EventQueue.refused.contains(s):
+            // Delivered, or refused for good: either way it's done with.
             Log.d(s < 300 ? "sent \(n) events" : "batch refused (\(s))")
             pending.removeFirst(min(n, pending.count))
             rewrite()
             if !pending.isEmpty { return flush() }
             notify(s < 300 ? .sent : .refused(s))
         default:
+            // No answer, a server error, or any other 4xx (403, 408, 429: a firewall or rate rule in front of the API,
+            // not the batch): kept for the next tick.
             Log.d("send failed (\(status.map(String.init) ?? "no answer")); will retry")
             notify(.retry)
         }

@@ -56,7 +56,7 @@ final class EventQueueTests: XCTestCase {
         XCTAssertEqual(flush(e), .sent)
         XCTAssertEqual(t.posts, 1)
         XCTAssertEqual(t.bodies[0]["sessionToken"] as? String, token)
-        XCTAssertEqual(t.bodies[0]["sdkVersion"] as? String, "ios-0.1.1")
+        XCTAssertEqual(t.bodies[0]["sdkVersion"] as? String, "ios-0.1.2")
         XCTAssertEqual(t.bodies[0]["appId"] as? String, "com.example.mealpal", "the app it's in, for the verify check")
         let ev = t.events(0)
         XCTAssertEqual(ev.map { $0["seq"] as? Int }, [0, 1, 2])
@@ -103,11 +103,27 @@ final class EventQueueTests: XCTestCase {
     }
 
     func testARefusedBatchIsDroppedNotRetriedForever() {
-        let t = FakeTransport([400])
-        let e = queue(t)
-        q.sync { _ = e.add("heartbeat", t: 1) }
-        XCTAssertEqual(flush(e), .refused(400))
-        XCTAssertEqual(q.sync { e.count }, 0)
+        for status in [400, 413, 422] {
+            let t = FakeTransport([status])
+            let e = queue(t)
+            q.sync { _ = e.add("heartbeat", t: 1) }
+            XCTAssertEqual(flush(e), .refused(status))
+            XCTAssertEqual(q.sync { e.count }, 0, "\(status)")
+        }
+    }
+
+    func testOtherClientErrorsKeepTheBatchForTheNextTry() {
+        for status in [401, 403, 408, 429] {
+            let t = FakeTransport([status, 200])
+            let e = queue(t)
+            q.sync { _ = e.add("heartbeat", t: 1) }
+            XCTAssertEqual(flush(e), .retry, "\(status): a firewall or rate rule, not the batch")
+            XCTAssertEqual(q.sync { e.count }, 1)
+            XCTAssertTrue(FileManager.default.fileExists(atPath: e.file.path))
+            XCTAssertEqual(flush(e), .sent)
+            XCTAssertEqual(t.events(1).first?["seq"] as? Int, 0, "the same event again")
+            q.sync { e.shutdown(deleteFile: true) }
+        }
     }
 
     func testGoneStopsTheSessionForGood() {

@@ -24,7 +24,7 @@ import UIKit
 /// class names or names passed to `screen(_:)`; no screenshots, no identifiers, no location.
 public enum Qanary {
     /// Sent with every batch. The API tells an iPhone build from an Android one by the "ios-" prefix.
-    public static let sdkVersion = "ios-0.1.1"
+    public static let sdkVersion = "ios-0.1.2"
     public static let defaultEndpoint = URL(string: "https://api.qanaries.com")!
     /// Covers the longest test; a session older than this stops recording.
     static let sessionTTL: TimeInterval = 15 * 24 * 3600
@@ -176,6 +176,18 @@ final class Core {
         }
     }
 
+    /// 2026-01-01T00:00Z, where `firstSeq` counts from.
+    static let seqEpochMs: Double = 1_767_225_600_000
+
+    /// The first seq of a session this device has no saved state for: 4 per second since 2026-01-01, never below 0.
+    /// The same token may have sent events before (its state went with `stop()`, the 15-day end, or another claim's
+    /// link in between), and the API keeps only the first event for a seq, so starting at 0 would get the new events
+    /// silently dropped; the clock puts them above every earlier one. The server refuses seq ≥ 1e9
+    /// (api/src/validate.ts SEQ_PER_LINK): this seed reaches that in late 2033.
+    static func firstSeq(wallMs: Double) -> Int {
+        max(0, Int(((wallMs - seqEpochMs) / 250).rounded(.down)))
+    }
+
     static func endpointAllowed(_ u: URL) -> Bool {
         let scheme = u.scheme?.lowercased()
         if scheme == "https" { return u.host != nil }
@@ -202,7 +214,8 @@ final class Core {
             Log.d("a new session replaced the previous one")
             old.queue.finish()
         }
-        var state = saved ?? Store.SessionState(token: token, since: Clock.wallMs(), seqNext: 0)
+        let now = Clock.wallMs()
+        var state = saved ?? Store.SessionState(token: token, since: now, seqNext: Core.firstSeq(wallMs: now))
         if fresh, let s = store.load(), s.token == token { state = s }   // the same link opened in a new process
         store.save(state)
         // The queue's sequence reservations are saved before the numbers are used.

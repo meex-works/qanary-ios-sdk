@@ -105,7 +105,8 @@ enum TouchWatcher {
 
 /// Edit and clear counts for UITextField and UITextView (SwiftUI's TextField is one of these), from the system's own
 /// notifications. Only the LENGTH of the text is ever read, to tell an edit that emptied the field; never the text.
-/// A field is named by its accessibilityIdentifier, else its placeholder, else its tag.
+/// A field is named by its accessibilityIdentifier, else its tag (`field_3`), else `unnamed_field`, like Android's view
+/// id. Never by its placeholder: apps put the person's own data there (a contact's name, the last search).
 enum FieldWatcher {
     private struct Counts { var edits = 0; var clears = 0; var length = 0 }
     private static var fields: [ObjectIdentifier: Counts] = [:]
@@ -131,7 +132,6 @@ enum FieldWatcher {
     static func name(_ o: Any?) -> String {
         let view = o as? UIView
         if let id = view?.accessibilityIdentifier, !id.isEmpty { return String(id.prefix(Event.maxField)) }
-        if let p = (o as? UITextField)?.placeholder, !p.isEmpty { return String(p.prefix(Event.maxField)) }
         if let tag = view?.tag, tag != 0 { return "field_\(tag)" }
         return "unnamed_field"
     }
